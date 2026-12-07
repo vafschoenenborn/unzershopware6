@@ -1,7 +1,31 @@
+# 7.2.1
+* Upstream 7.1.11 – 7.1.13 (Unzer PHP SDK 4.0.2) in den PHP-8.5-kompatiblen Branch übernommen
+
 # 7.2.0
 * Kompatibilität: Unterstützung für PHP 8.5
 * Update: Unzer PHP SDK auf Version 4.x aktualisiert
 * Hinweis zur Abkündigung: Giropay ist im Unzer PHP SDK 4.x als veraltet markiert und wird in einer zukünftigen Version entfernt. Händler sollten die Zahlungsart Giropay deaktivieren und Kunden auf alternative Zahlungsarten umstellen.
+
+# 7.1.13
+* Unzer-Zahlungsdetails in elektronischen ZUGFeRD-Rechnungen
+* Zahlungsarten-Icons im Checkout
+* Automatische Webhook-Prüfung nach Plugin-Updates
+* Fix: Fehlerhafter Zahlungsstatus bei Rechnungs- und Ratenkaufbestellungen
+* Fix: Doppelte Rechnungserstellung durch mehrfache Zahlungsstatusaktualisierungen
+* Fix: Warenkorbdaten für Paylater Rechnungskauf und Lastschrift
+* Fix: Bestätigungsdialog vor Rückerstattungen
+
+# 7.1.12
+* Neue Zahlungsart PayU hinzugefügt
+* Laden der UI-Komponenten optimiert für ein schnelleres und besseres Checkout-Erlebnis
+* Fehler bei getClientMessage() behoben
+* Fehler durch Mehrfachklick auf den PayPal-Express-Checkout-Button behoben
+* Ungültige order.lineItems.calculatedPrices.taxes-Association entfernt
+* Länderbeschränkungen für Wero entfernt
+
+# 7.1.11
+* Update: Unzer PHP SDK 4.0.1
+* Entfernung von individuellem Plugin-php Requirement in composer.json
 
 # 7.1.10
 * PayPal Express funktioniert im Checkout unter Shopware 6.7 wieder korrekt

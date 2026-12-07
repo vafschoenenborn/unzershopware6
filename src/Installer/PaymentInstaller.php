@@ -7,6 +7,9 @@ namespace UnzerPayment6\Installer;
 use League\Flysystem\Filesystem;
 use Shopware\Core\Checkout\Payment\Aggregate\PaymentMethodTranslation\PaymentMethodTranslationEntity;
 use Shopware\Core\Checkout\Payment\PaymentMethodEntity;
+use Shopware\Core\Content\Media\File\FileSaver;
+use Shopware\Core\Content\Media\File\MediaFile;
+use Shopware\Core\Content\Media\MediaEntity;
 use Shopware\Core\Framework\Context;
 use Shopware\Core\Framework\DataAbstractionLayer\EntityRepository;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\Criteria;
@@ -30,6 +33,7 @@ use UnzerPayment6\Components\PaymentHandler\UnzerPaylaterDirectDebitSecuredPayme
 use UnzerPayment6\Components\PaymentHandler\UnzerPaylaterInstallmentPaymentHandler;
 use UnzerPayment6\Components\PaymentHandler\UnzerPaylaterInvoicePaymentHandler;
 use UnzerPayment6\Components\PaymentHandler\UnzerPayPalPaymentHandler;
+use UnzerPayment6\Components\PaymentHandler\UnzerPayuPaymentHandler;
 use UnzerPayment6\Components\PaymentHandler\UnzerPrePaymentPaymentHandler;
 use UnzerPayment6\Components\PaymentHandler\UnzerPrzelewyHandler;
 use UnzerPayment6\Components\PaymentHandler\UnzerTwintPaymentHandler;
@@ -66,6 +70,7 @@ class PaymentInstaller implements InstallerInterface
     public const PAYMENT_ID_OPEN_BANKING = '105932c2e56b11ef9cd003e762195b4d';
     public const PAYMENT_ID_KLARNA = '21e0875e4d5b11f09349578ade9d62d8';
     public const PAYMENT_ID_WERO = 'e9d326149a3f11f082ea6b21179cd920';
+    public const PAYMENT_ID_PAYU = 'fe2664a8ad5011f192fdc79ad161e1c5';
 
     public const PAYMENT_METHOD_IDS = [
         self::PAYMENT_ID_ALIPAY,
@@ -87,6 +92,7 @@ class PaymentInstaller implements InstallerInterface
         self::PAYMENT_ID_OPEN_BANKING,
         self::PAYMENT_ID_KLARNA,
         self::PAYMENT_ID_WERO,
+        self::PAYMENT_ID_PAYU,
     ];
 
     public const DEPRECATED_PAYMENT_METHOD_IDS = [];
@@ -407,6 +413,22 @@ class PaymentInstaller implements InstallerInterface
                 ],
             ],
         ],
+        [
+            'id' => self::PAYMENT_ID_PAYU,
+            'handlerIdentifier' => UnzerPayuPaymentHandler::class,
+            'name' => 'PayU',
+            'technicalName' => 'unzer_payu',
+            'translations' => [
+                'de-DE' => [
+                    'name' => 'PayU',
+                    'description' => 'PayU Zahlungen mit Unzer payments',
+                ],
+                'en-GB' => [
+                    'name' => 'PayU',
+                    'description' => 'PayU payments with Unzer payments',
+                ],
+            ],
+        ],
     ];
 
     public const APPLE_PAY_DOMAIN_VERIFICATION_FILE_CONTENT = '7b2276657273696f6e223a312c227073704964223a2244303134343945313932433041444436323041333641443243393834373337433245313930423230333138343431393437433743423736364338344534323638222c22637265617465644f6e223a313731383839323737333837377d';
@@ -418,10 +440,20 @@ class PaymentInstaller implements InstallerInterface
 
     private PluginIdProvider $pluginIdProvider;
 
-    public function __construct(EntityRepository $paymentMethodRepository, PluginIdProvider $pluginIdProvider)
-    {
+    private ?EntityRepository $mediaRepository;
+
+    private ?FileSaver $fileSaver;
+
+    public function __construct(
+        EntityRepository $paymentMethodRepository,
+        PluginIdProvider $pluginIdProvider,
+        ?EntityRepository $mediaRepository = null,
+        ?FileSaver $fileSaver = null
+    ) {
         $this->paymentMethodRepository = $paymentMethodRepository;
         $this->pluginIdProvider = $pluginIdProvider;
+        $this->mediaRepository = $mediaRepository;
+        $this->fileSaver = $fileSaver;
     }
 
     public function install(InstallContext $context, ?object $publicFileSystem): void
@@ -494,11 +526,21 @@ class PaymentInstaller implements InstallerInterface
         $pluginId = $this->pluginIdProvider->getPluginIdByBaseClass(UnzerPayment6::class, $context->getContext());
 
         foreach (self::PAYMENT_METHODS as $paymentMethod) {
-            if (!$this->isPaymentMethodInstalled($paymentMethod['id'], $context->getContext())) {
+            /** @var PaymentMethodEntity|null $existingPaymentMethod */
+            $existingPaymentMethod = $this->paymentMethodRepository
+                ->search(new Criteria([$paymentMethod['id']]), $context->getContext())
+                ->first();
+
+            if ($existingPaymentMethod === null) {
                 // method does not exist > create with complete data
                 $paymentMethod['pluginId'] = $pluginId;
                 $paymentMethod['afterOrderEnabled'] = true;
                 $paymentMethod['active'] = true;
+
+                $mediaId = $this->getPaymentMethodLogoMediaId($paymentMethod, $context->getContext());
+                if ($mediaId !== null) {
+                    $paymentMethod['mediaId'] = $mediaId;
+                }
 
                 $this->paymentMethodRepository->upsert([$paymentMethod], $context->getContext());
             } else {
@@ -508,6 +550,14 @@ class PaymentInstaller implements InstallerInterface
                     'pluginId' => $pluginId,
                     'technicalName' => $paymentMethod['technicalName'],
                 ];
+
+                if ($existingPaymentMethod->getMediaId() === null) {
+                    $mediaId = $this->getPaymentMethodLogoMediaId($paymentMethod, $context->getContext());
+                    if ($mediaId !== null) {
+                        $upsertPayload['mediaId'] = $mediaId;
+                    }
+                }
+
                 $this->paymentMethodRepository->upsert([$upsertPayload], $context->getContext());
             }
         }
@@ -634,9 +684,51 @@ class PaymentInstaller implements InstallerInterface
         $this->paymentMethodRepository->upsert($upsertPayload, $context->getContext());
     }
 
-    private function isPaymentMethodInstalled(string $paymentMethodId, Context $context): bool
+    private function getPaymentMethodLogoMediaId(array $paymentMethod, Context $context): ?string
     {
-        return $this->paymentMethodRepository->searchIds(new Criteria([$paymentMethodId]), $context)->getTotal() > 0;
+        if ($this->mediaRepository === null || $this->fileSaver === null) {
+            return null;
+        }
+
+        $imagePath = __DIR__ . '/../Resources/public/storefront/img/' . $paymentMethod['technicalName'] . '.svg';
+        if (!is_file($imagePath)) {
+            return null;
+        }
+
+        $mediaId = md5('unzer_payment_method_media_' . $paymentMethod['technicalName']);
+
+        try {
+            /** @var MediaEntity|null $mediaEntity */
+            $mediaEntity = $this->mediaRepository->search(new Criteria([$mediaId]), $context)->first();
+            if ($mediaEntity !== null && $mediaEntity->getFileName() !== null) {
+                return $mediaId;
+            }
+
+            if ($mediaEntity === null) {
+                $this->mediaRepository->create([[
+                    'id' => $mediaId,
+                    'title' => $paymentMethod['name'] . ' Logo',
+                ]], $context);
+            }
+
+            $mediaFile = new MediaFile(
+                $imagePath,
+                'image/svg+xml',
+                'svg',
+                (int) filesize($imagePath)
+            );
+
+            $this->fileSaver->persistFileToMedia(
+                $mediaFile,
+                $paymentMethod['technicalName'],
+                $mediaId,
+                $context
+            );
+        } catch (\Exception) {
+            return null;
+        }
+
+        return $mediaId;
     }
 
     private function getPaymentMethod(string $paymentMethodId): ?array

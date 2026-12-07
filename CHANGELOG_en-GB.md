@@ -1,7 +1,31 @@
+# 7.2.1
+* Merge upstream 7.1.11 – 7.1.13 (Unzer PHP SDK 4.0.2) into the PHP 8.5 compatible branch
+
 # 7.2.0
 * Compatibility: PHP 8.5 support
 * Update: Unzer PHP SDK upgraded to 4.x
 * Deprecation notice: Giropay is deprecated in the Unzer PHP SDK 4.x and will be removed in a future release. Merchants should disable the Giropay payment method and migrate customers to alternative methods.
+
+# 7.1.13
+* Unzer payment details in ZUGFeRD electronic invoices
+* Payment method icons in the checkout
+* Automatic webhook check after plugin updates
+* Fix: Failed payment status on Invoice and Installment orders
+* Fix: Duplicate payment status updates causing double invoices
+* Fix: Basket data for Paylater Invoice and Direct Debit
+* Fix: Confirmation popup before refunds
+
+# 7.1.12
+* New payment method PayU
+* Improved loading of UI Components for faster and better checkout experience
+* “getClientMessage()” bug solved
+* Fixed Paypal Express checkout button multi click bug
+* Remove invalid order.lineItems.calculatedPrices.taxes association
+* Removed country restrictions for Wero
+
+# 7.1.11
+* Update: Unzer PHP SDK 4.0.1
+* Removed individual php requirement in composer.json
 
 # 7.1.10
 * PayPal Express now works correctly at checkout in Shopware 6.7
